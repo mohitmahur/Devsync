@@ -1,0 +1,701 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum RoleKey {
+  SUPER_ADMIN
+  PROJECT_OWNER
+  PROJECT_MANAGER
+  SCRUM_MASTER
+  TEAM_LEAD
+  DEVELOPER
+  QA_ENGINEER
+  VIEWER
+}
+
+enum ProjectStatus {
+  PLANNING
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  ARCHIVED
+}
+
+enum ProjectHealthStatus {
+  HEALTHY
+  AT_RISK
+  DELAYED
+  CRITICAL
+}
+
+enum SprintStatus {
+  PLANNED
+  ACTIVE
+  COMPLETED
+}
+
+enum IssueType {
+  STORY
+  TASK
+  BUG
+  EPIC
+  SUBTASK
+}
+
+enum TaskStatus {
+  BACKLOG
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  TESTING
+  DONE
+  BLOCKED
+}
+
+enum Priority {
+  LOWEST
+  LOW
+  MEDIUM
+  HIGH
+  HIGHEST
+  CRITICAL
+}
+
+enum BlockerSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum BlockerStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+}
+
+enum MergeRequestState {
+  OPENED
+  MERGED
+  CLOSED
+}
+
+enum PipelineStatus {
+  SUCCESS
+  FAILED
+  RUNNING
+  PENDING
+  CANCELED
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  CHANGES_REQUESTED
+  COMMENTED
+}
+
+enum IntegrationProvider {
+  JIRA
+  GITLAB
+  AI_PROVIDER
+  SLACK
+  EMAIL
+}
+
+enum IntegrationStatus {
+  CONNECTED
+  DISCONNECTED
+  SYNCING
+  SYNC_FAILED
+}
+
+enum NotificationSeverity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+enum CommentThreadType {
+  PROJECT_DISCUSSION
+  SPRINT_DISCUSSION
+  ANNOUNCEMENT
+  TASK_COMMENT
+  MR_COMMENT
+}
+
+model Organization {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  demoMode    Boolean  @default(true)
+  healthRules Json     @default("{}")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  roles           Role[]
+  users           User[]
+  teams           Team[]
+  projects        Project[]
+  sprints         Sprint[]
+  jiraIssues      JiraIssue[]
+  standups        Standup[]
+  blockers        Blocker[]
+  repositories    GitLabRepository[]
+  commits         Commit[]
+  mergeRequests   MergeRequest[]
+  reviews         Review[]
+  integrations    Integration[]
+  notifications   Notification[]
+  comments        Comment[]
+  attachments     Attachment[]
+  activities      Activity[]
+  retrospectives  Retrospective[]
+}
+
+model Role {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  key            RoleKey
+  name           String
+  description    String
+  permissions    Json         @default("[]")
+  createdAt      DateTime     @default(now())
+
+  users User[]
+
+  @@unique([organizationId, key])
+  @@index([organizationId])
+}
+
+model User {
+  id                String       @id @default(cuid())
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  roleId            String
+  role              Role         @relation(fields: [roleId], references: [id])
+  email             String       @unique
+  username          String
+  passwordHash      String
+  fullName          String
+  title             String       @default("Team Member")
+  avatarColor       String       @default("#6366f1")
+  isActive          Boolean      @default(true)
+  isDemo            Boolean      @default(false)
+  notificationPrefs Json         @default("{\"inApp\":true,\"emailReady\":true,\"slackReady\":false,\"digestFrequency\":\"realtime\",\"mutedTypes\":[]}")
+  themePreference   String       @default("dark")
+  lastActiveAt      DateTime     @default(now())
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  teamMemberships   TeamMember[]
+  scrumMasterTeams  Team[]          @relation("TeamScrumMaster")
+  leadTeams         Team[]          @relation("TeamLead")
+  ownedProjects     Project[]       @relation("ProjectOwner")
+  managedProjects   Project[]       @relation("ProjectManager")
+  smProjects        Project[]       @relation("ProjectScrumMaster")
+  assignedIssues    JiraIssue[]     @relation("IssueAssignee")
+  reportedIssues    JiraIssue[]     @relation("IssueReporter")
+  standups          Standup[]
+  reportedBlockers  Blocker[]       @relation("BlockerReporter")
+  assignedBlockers  Blocker[]       @relation("BlockerAssignee")
+  commits           Commit[]
+  mergeRequests     MergeRequest[]  @relation("MRAuthor")
+  reviews           Review[]
+  notifications     Notification[]
+  comments          Comment[]
+  attachments       Attachment[]
+  activities        Activity[]
+  retrospectives    Retrospective[]
+
+  @@unique([organizationId, username])
+  @@index([organizationId])
+  @@index([roleId])
+}
+
+model Team {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  description    String?
+  scrumMasterId  String?
+  scrumMaster    User?        @relation("TeamScrumMaster", fields: [scrumMasterId], references: [id], onDelete: SetNull)
+  leadId         String?
+  lead           User?        @relation("TeamLead", fields: [leadId], references: [id], onDelete: SetNull)
+  isDemo         Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  members  TeamMember[]
+  projects Project[]
+  standups Standup[]
+
+  @@index([organizationId])
+}
+
+model TeamMember {
+  id            String   @id @default(cuid())
+  teamId        String
+  team          Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  capacityHours Int      @default(40)
+  joinedAt      DateTime @default(now())
+
+  @@unique([teamId, userId])
+  @@index([userId])
+}
+
+model Project {
+  id              String              @id @default(cuid())
+  organizationId  String
+  organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  key             String
+  name            String
+  description     String
+  status          ProjectStatus       @default(ACTIVE)
+  healthStatus    ProjectHealthStatus @default(HEALTHY)
+  healthScore     Int                 @default(100)
+  healthReasons   Json                @default("[]")
+  ownerId         String?
+  owner           User?               @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  managerId       String?
+  manager         User?               @relation("ProjectManager", fields: [managerId], references: [id], onDelete: SetNull)
+  scrumMasterId   String?
+  scrumMaster     User?               @relation("ProjectScrumMaster", fields: [scrumMasterId], references: [id], onDelete: SetNull)
+  teamId          String?
+  team            Team?               @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  budgetCents     Int?
+  spentCents      Int?                @default(0)
+  startDate       DateTime?
+  targetDate      DateTime?
+  jiraProjectKey  String?
+  gitlabGroupPath String?
+  isDemo          Boolean             @default(false)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  milestones     Milestone[]
+  sprints        Sprint[]
+  issues         JiraIssue[]
+  standups       Standup[]
+  blockers       Blocker[]
+  repositories   GitLabRepository[]
+  mergeRequests  MergeRequest[]
+  comments       Comment[]
+  activities     Activity[]
+  retrospectives Retrospective[]
+
+  @@unique([organizationId, key])
+  @@index([organizationId])
+  @@index([healthStatus])
+}
+
+model Milestone {
+  id          String    @id @default(cuid())
+  projectId   String
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title       String
+  description String?
+  dueDate     DateTime
+  completedAt DateTime?
+  status      String    @default("PLANNED")
+  createdAt   DateTime  @default(now())
+
+  @@index([projectId])
+}
+
+model Sprint {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId      String
+  project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name           String
+  goal           String?
+  status         SprintStatus @default(PLANNED)
+  startDate      DateTime
+  endDate        DateTime
+  velocityPoints Int          @default(0)
+  jiraSprintId   String?
+  isDemo         Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  issues         JiraIssue[]
+  sprintTasks    SprintTask[]
+  blockers       Blocker[]
+  comments       Comment[]
+  retrospectives Retrospective[]
+
+  @@index([organizationId])
+  @@index([projectId, status])
+}
+
+model JiraIssue {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId      String
+  project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sprintId       String?
+  sprint         Sprint?      @relation(fields: [sprintId], references: [id], onDelete: SetNull)
+  externalId     String?
+  key            String
+  issueType      IssueType    @default(TASK)
+  title          String
+  description    String?
+  status         TaskStatus   @default(TODO)
+  priority       Priority     @default(MEDIUM)
+  storyPoints    Int          @default(3)
+  assigneeId     String?
+  assignee       User?        @relation("IssueAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  reporterId     String?
+  reporter       User?        @relation("IssueReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  dueDate        DateTime?
+  epicKey        String?
+  labels         String[]     @default([])
+  position       Int          @default(0)
+  lastActivityAt DateTime     @default(now())
+  syncedAt       DateTime?
+  history        Json         @default("[]")
+  isDemo         Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  sprintTasks   SprintTask[]
+  blockers      Blocker[]
+  mergeRequests MergeRequest[]
+  comments      Comment[]
+
+  @@unique([organizationId, key])
+  @@index([organizationId, status])
+  @@index([projectId, sprintId])
+  @@index([assigneeId])
+  @@index([dueDate])
+}
+
+model SprintTask {
+  id              String    @id @default(cuid())
+  sprintId        String
+  sprint          Sprint    @relation(fields: [sprintId], references: [id], onDelete: Cascade)
+  issueId         String
+  issue           JiraIssue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  committedPoints Int       @default(0)
+  addedAt         DateTime  @default(now())
+  completedAt     DateTime?
+
+  @@unique([sprintId, issueId])
+  @@index([issueId])
+}
+
+model Standup {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  teamId         String
+  team           Team         @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  projectId      String?
+  project        Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  standupDate    DateTime
+  yesterday      String
+  today          String
+  blockersText   String?
+  hasBlocker     Boolean      @default(false)
+  submittedAt    DateTime     @default(now())
+  isDemo         Boolean      @default(false)
+
+  @@unique([teamId, userId, standupDate])
+  @@index([organizationId, standupDate])
+}
+
+model Retrospective {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId      String
+  project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sprintId       String?
+  sprint         Sprint?      @relation(fields: [sprintId], references: [id], onDelete: SetNull)
+  facilitatorId  String?
+  facilitator    User?        @relation(fields: [facilitatorId], references: [id], onDelete: SetNull)
+  title          String
+  wentWell       Json         @default("[]")
+  toImprove      Json         @default("[]")
+  actionItems    Json         @default("[]")
+  meetingDate    DateTime     @default(now())
+  isDemo         Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, projectId])
+}
+
+model Blocker {
+  id             String          @id @default(cuid())
+  organizationId String
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId      String
+  project        Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sprintId       String?
+  sprint         Sprint?         @relation(fields: [sprintId], references: [id], onDelete: SetNull)
+  issueId        String?
+  issue          JiraIssue?      @relation(fields: [issueId], references: [id], onDelete: SetNull)
+  title          String
+  description    String
+  severity       BlockerSeverity @default(HIGH)
+  status         BlockerStatus   @default(OPEN)
+  reporterId     String?
+  reporter       User?           @relation("BlockerReporter", fields: [reporterId], references: [id], onDelete: SetNull)
+  assigneeId     String?
+  assignee       User?           @relation("BlockerAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  resolvedAt     DateTime?
+  resolutionNote String?
+  isDemo         Boolean         @default(false)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([organizationId, status])
+  @@index([projectId])
+}
+
+model GitLabRepository {
+  id                String       @id @default(cuid())
+  organizationId    String
+  organization      Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId         String
+  project           Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  externalRepoId    String?
+  name              String
+  pathWithNamespace String
+  webUrl            String?
+  defaultBranch     String       @default("main")
+  lastSyncedAt      DateTime?
+  isDemo            Boolean      @default(false)
+  createdAt         DateTime     @default(now())
+
+  commits       Commit[]
+  mergeRequests MergeRequest[]
+
+  @@unique([organizationId, pathWithNamespace])
+  @@index([projectId])
+}
+
+model Commit {
+  id             String           @id @default(cuid())
+  organizationId String
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repositoryId   String
+  repository     GitLabRepository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  sha            String
+  shortSha       String
+  message        String
+  authorName     String
+  authorEmail    String?
+  authorId       String?
+  author         User?            @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  branch         String           @default("main")
+  additions      Int              @default(0)
+  deletions      Int              @default(0)
+  jiraIssueKey   String?
+  committedAt    DateTime         @default(now())
+  isDemo         Boolean          @default(false)
+
+  @@unique([repositoryId, sha])
+  @@index([organizationId, committedAt])
+  @@index([authorId])
+}
+
+model MergeRequest {
+  id                String            @id @default(cuid())
+  organizationId    String
+  organization      Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId         String
+  project           Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  repositoryId      String
+  repository        GitLabRepository  @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  externalIid       Int
+  title             String
+  description       String?
+  sourceBranch      String
+  targetBranch      String            @default("main")
+  state             MergeRequestState @default(OPENED)
+  draft             Boolean           @default(false)
+  authorId          String?
+  author            User?             @relation("MRAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  reviewerIds       String[]          @default([])
+  approvalsCount    Int               @default(0)
+  approvalsRequired Int               @default(1)
+  commentsCount     Int               @default(0)
+  pipelineStatus    PipelineStatus    @default(PENDING)
+  webUrl            String?
+  jiraIssueKey      String?
+  issueId           String?
+  issue             JiraIssue?        @relation(fields: [issueId], references: [id], onDelete: SetNull)
+  mergedAt          DateTime?
+  closedAt          DateTime?
+  isDemo            Boolean           @default(false)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  reviews  Review[]
+  comments Comment[]
+
+  @@unique([repositoryId, externalIid])
+  @@index([organizationId, state])
+  @@index([projectId])
+  @@index([authorId])
+}
+
+model Review {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  mergeRequestId String
+  mergeRequest   MergeRequest @relation(fields: [mergeRequestId], references: [id], onDelete: Cascade)
+  reviewerId     String?
+  reviewer       User?        @relation(fields: [reviewerId], references: [id], onDelete: SetNull)
+  status         ReviewStatus @default(PENDING)
+  comment        String?
+  reviewedAt     DateTime?
+  isDemo         Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([mergeRequestId])
+  @@index([reviewerId, status])
+}
+
+model Integration {
+  id                String              @id @default(cuid())
+  organizationId    String
+  organization      Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  provider          IntegrationProvider
+  name              String
+  baseUrl           String?
+  status            IntegrationStatus   @default(DISCONNECTED)
+  encryptedConfig   Json                @default("{}")
+  webhookSecretHash String?
+  lastSyncAt        DateTime?
+  lastSyncError     String?
+  syncIntervalMin   Int                 @default(15)
+  staleTaskHours    Int                 @default(48)
+  isDemo            Boolean             @default(false)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  syncLogs IntegrationSyncLog[]
+
+  @@unique([organizationId, provider])
+  @@index([organizationId])
+}
+
+model IntegrationSyncLog {
+  id            String      @id @default(cuid())
+  integrationId String
+  integration   Integration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  status        String
+  itemsSynced   Int         @default(0)
+  message       String?
+  startedAt     DateTime    @default(now())
+  finishedAt    DateTime?
+
+  @@index([integrationId, startedAt])
+}
+
+model Notification {
+  id             String               @id @default(cuid())
+  organizationId String
+  organization   Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type           String
+  severity       NotificationSeverity @default(INFO)
+  title          String
+  message        String
+  linkUrl        String?
+  dedupeKey      String?
+  readAt         DateTime?
+  channelsSent   String[]             @default(["in_app"])
+  createdAt      DateTime             @default(now())
+
+  @@unique([userId, dedupeKey])
+  @@index([organizationId, userId, readAt])
+}
+
+model Comment {
+  id             String            @id @default(cuid())
+  organizationId String
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  threadType     CommentThreadType @default(PROJECT_DISCUSSION)
+  title          String?
+  projectId      String?
+  project        Project?          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sprintId       String?
+  sprint         Sprint?           @relation(fields: [sprintId], references: [id], onDelete: Cascade)
+  issueId        String?
+  issue          JiraIssue?        @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  mergeRequestId String?
+  mergeRequest   MergeRequest?     @relation(fields: [mergeRequestId], references: [id], onDelete: Cascade)
+  parentId       String?
+  parent         Comment?          @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies        Comment[]         @relation("CommentReplies")
+  authorId       String
+  author         User              @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  body           String
+  mentions       String[]          @default([])
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  attachments Attachment[]
+
+  @@index([organizationId, threadType])
+  @@index([projectId])
+  @@index([issueId])
+  @@index([mergeRequestId])
+}
+
+model Attachment {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  commentId      String?
+  comment        Comment?     @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  uploaderId     String
+  uploader       User         @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+  fileName       String
+  mimeType       String
+  sizeBytes      Int
+  storageKey     String
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([commentId])
+}
+
+model Activity {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projectId      String?
+  project        Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  actorId        String?
+  actor          User?        @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action         String
+  entityType     String
+  entityId       String
+  summary        String
+  metadata       Json         @default("{}")
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([projectId, createdAt])
+}
