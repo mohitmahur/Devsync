@@ -1,12 +1,14 @@
 {
   "name": "devsync",
-  "version": "0.1.0",
+  "version": "1.0.0",
+  "description": "Enterprise engineering intelligence and unified project management platform connecting Jira, GitLab, Scrum, Sprints, Analytics, and AI.",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "typecheck": "tsc --noEmit",
     "db:push": "prisma db push",
     "db:seed": "tsx prisma/seed.ts",
     "test": "vitest run"
